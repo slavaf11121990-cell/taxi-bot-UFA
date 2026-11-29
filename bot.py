@@ -18,7 +18,6 @@ longpoll = VkBotLongPoll(vk_session, GROUP_ID)
 CITIES_KB = ["Сибай", "Уфа", "Оренбург", "Стерлитамак"]
 EXTRA_CITIES = ["Баймак", "Белорецк", "Кумертау", "Мелеуз", "Ишимбай", "Салават", "Исянгулово", "Акъяр"]
 ALL_CITIES = CITIES_KB + EXTRA_CITIES
-
 CITIES_STR = ", ".join(ALL_CITIES)
 
 SEATS = ["1 человек", "2 человека", "3 человека", "4 человека",
@@ -29,6 +28,7 @@ def init_db():
     conn = sqlite3.connect("database.db")
     cursor = conn.cursor()
     cursor.execute("CREATE TABLE IF NOT EXISTS drivers (user_id INTEGER PRIMARY KEY, phone TEXT)")
+    cursor.execute("CREATE TABLE IF NOT EXISTS blacklist (user_id INTEGER PRIMARY KEY)")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS passengers (
             user_id INTEGER PRIMARY KEY, step TEXT, point_from TEXT, point_to TEXT,
@@ -156,7 +156,7 @@ def broadcast_order(cursor, order_id):
                       f"🕐 Время: {p_time}\n\n"
                       f"⚠️ Номер телефона будет доступен после нажатия кнопки!")
                       
-    cursor.execute("SELECT user_id FROM drivers")
+    cursor.execute("SELECT user_id FROM drivers WHERE user_id NOT IN (SELECT user_id FROM blacklist)")
     for d in cursor.fetchall():
         try:
             send_msg(d[0], order_text, take_order_kb(order_id))
@@ -166,6 +166,18 @@ def broadcast_order(cursor, order_id):
 def handle_message(user_id, text, payload):
     conn = sqlite3.connect("database.db")
     cursor = conn.cursor()
+
+    # Команда для админа: бан
+    if user_id == ADMIN_ID and text.lower().startswith("бан "):
+        try:
+            ban_id = int(text.lower().split()[1])
+            cursor.execute("INSERT OR IGNORE INTO blacklist (user_id) VALUES (?)", (ban_id,))
+            conn.commit()
+            send_msg(user_id, f"✅ Водитель {ban_id} добавлен в чёрный список.")
+        except:
+            send_msg(user_id, "❌ Неверный формат. Напишите: бан 123456789")
+        conn.close()
+        return
 
     if payload:
         ptype = payload.get("type")
